@@ -7,13 +7,14 @@
 # Env: SEEDS (default 8), JITTER (default 1e-5 m), ORACLE=0 / OURS=0 to skip a side.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/tools/native_flags.sh"
 SEEDS="${SEEDS:-8}" JITTER="${JITTER:-1e-5}"
 VAR="$ROOT/captures/fluid/_variants"; mkdir -p "$VAR"
 OURS_BIN="$ROOT/build/native/fluid_run"
 
 if [[ "${OURS:-1}" != 0 ]]; then
   mkdir -p "$ROOT/build/native"
-  clang++ -std=c++17 -O2 -march=native -o "$OURS_BIN" \
+  clang++ -std=c++17 -O2 -march=native ${NATIVE_ARCH_FLAGS[@]+"${NATIVE_ARCH_FLAGS[@]}"} -o "$OURS_BIN" \
     "$ROOT/solver/fluid/fluid.cpp" "$ROOT/solver/fluid/run_scenario.cpp" ${OURS_FLAGS:-}
 fi
 

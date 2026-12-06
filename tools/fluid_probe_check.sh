@@ -6,9 +6,10 @@
 # after an intended change to them, re-accept with: tools/fluid_probe_check.sh --update-golden
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/tools/native_flags.sh"
 OURS_BIN="$ROOT/build/native/fluid_run"
 mkdir -p "$ROOT/build/native"
-clang++ -std=c++17 -O2 -march=native -o "$OURS_BIN" \
+clang++ -std=c++17 -O2 -march=native ${NATIVE_ARCH_FLAGS[@]+"${NATIVE_ARCH_FLAGS[@]}"} -o "$OURS_BIN" \
   "$ROOT/solver/fluid/fluid.cpp" "$ROOT/solver/fluid/run_scenario.cpp" ${OURS_FLAGS:-}
 
 # probe_dyn/ (dynamic shapes, two-way): our runner replays the bodies from the oracle's bodies-1.bin (no rigid solver)

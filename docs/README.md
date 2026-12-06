@@ -7,6 +7,7 @@
 - [Release checklist](release.md): privacy, source and binary publication checks.
 - [Settings template](../package/shatter.ini): player-facing configuration keys and defaults.
 - [In-game test spots](test-spots.md): development runner checkpoint selection.
+- [ARM64](arm64.md): the solvers on ARM64, results compared with x86-64.
 
 Current behavior is defined by the source and verified tests. The settings template and `shim/version.h` define package defaults and versioning; research reports are not substitutes for them.
 
