@@ -4,9 +4,10 @@
 #   tools/run_cloth_ours.sh [scenario.txt ...]     (default: all scenarios/cloth/*.txt)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/tools/native_flags.sh"
 BIN="${OURS_BIN:-$ROOT/build/cloth_ours}"
 mkdir -p "$(dirname "$BIN")"
-clang++ -std=c++17 -O2 -march=native -o "$BIN" $(ls "$ROOT"/solver/cloth/cloth*.cpp | grep -v cloth_replay) "$ROOT/solver/cloth/run_scenario.cpp" ${OURS_FLAGS:--ffp-contract=off}
+clang++ -std=c++17 -O2 -march=native ${NATIVE_ARCH_FLAGS[@]+"${NATIVE_ARCH_FLAGS[@]}"} -o "$BIN" $(ls "$ROOT"/solver/cloth/cloth*.cpp | grep -v cloth_replay) "$ROOT/solver/cloth/run_scenario.cpp" ${OURS_FLAGS:--ffp-contract=off}
 files=("$@"); [ ${#files[@]} -eq 0 ] && files=("$ROOT"/scenarios/cloth/*.txt)
 for s in "${files[@]}"; do
   n="$(basename "$s" .txt)"; mkdir -p "$ROOT/captures/cloth/$n"
