@@ -5,7 +5,7 @@ cloth.
 
 Mirror's Edge was built for GPU PhysX, which only ran on NVIDIA cards. Everyone else got the CPU fallback, a single-threaded path using x87 math ([RealWorldTech analysis via HotHardware][kanter]), so the enhanced effects stutter badly, especially when glass breaks. NVIDIA dropped 32-bit GPU PhysX support on RTX 50-series cards, but driver 591.44 restored it through per-game profiles for nine titles, including Mirror's Edge ([PCWorld][restore]). It remains NVIDIA-only, and future driver support is not guaranteed.
 
-Shatter replaces those effects with an optimized, multithreaded CPU implementation that works with GPUs from any vendor. Its optimizations target x86 CPUs. The solvers also build natively on ARM64 and give the same results there; see [ARM64](docs/arm64.md).
+Shatter replaces those effects with an optimized, multithreaded CPU implementation that works with GPUs from any vendor. Its optimizations target x86 CPUs. The fluid and cloth solvers also build natively on [ARM64](docs/arm64.md) for projects like [macMirror](https://github.com/captain-courageous/macMirror), a native Apple Silicon port of Mirror's Edge.
 
 <p align="center">
   <img src="assets/shatter-demo.avif" alt="Shatter gameplay demonstration" width="100%">
@@ -80,7 +80,8 @@ Cost scales with frame rate (one step per frame), but cloth uses fewer solver pa
 cost per second stays about flat.
 
 <p align="center">
-  <img src="assets/the-way.webp" alt="The Way It's Meant To Be Played" width="50%">
+  <img src="assets/the-way.webp" alt="The Way It's Meant To Be Played" width="49%">
+  <img src="assets/the-way-arm.webp" alt="ARM emblem badge" width="49%">
 </p>
 
 ## How it works
