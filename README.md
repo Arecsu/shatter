@@ -56,28 +56,11 @@ app. EA app version: just delete Shatter's `PhysXLoader.dll`.
 
 ### High frame rates
 
-Mirror's Edge caps itself at 62 fps by default.
+Mirror's Edge defaults to 62 fps. To raise the cap, open **Game settings** in ShatterSetup and pick your frame rate. Cloth and debris follow it automatically. There's no separate PhysX setting to tune.
 
-`ShatterSetup.exe` can change the cap through its **Game settings** button, available after installation and when you run it again. It backs up the settings file first and offers to restore the old values when you uninstall.
+If you can barely steer on the rooftop slide in chapter 1, try **Fix slide steering above 62 fps** in the same menu. It's off by default because it changes how Faith moves. The fix has been tested on GOG 1.0.1.0; if your game build doesn't match, Shatter leaves it alone.
 
-For a manual installation, edit `Documents/EA Games/Mirror's Edge/TdGame/Config/TdEngine.ini`: under `[Engine.GameEngine]`, set `MaxSmoothedFrameRate` to your target (for example, 144 or 240). Leave `bSmoothFrameRate=TRUE`, since disabling smoothing is reported to cause bugs. After raising the cap, you can enable VSync in the game's graphics options to limit the frame rate to your display's refresh rate; restart the game to apply the setting. If the game resets the file, make it read-only.
-
-At high frame rates, the game also loses steering on steep slides, such as the building slide in chapter 1. It steers only on frames when the player touches the slope; at higher frame rates, the player briefly hops above it between contacts. Shatter can fix this, but the change may affect subtle movement behavior or speedrun tricks. For that reason, it is **off by default**: tick "Fix slide steering above 62 fps" in ShatterSetup's **Game settings**, or add `slide_steering_fix = on` to `shatter.ini`.
-
-The fix has been checked against the GOG 1.0.1.0 executable. Other builds, including Steam, are unverified; the fix is skipped if the executable does not match the expected binary checks.
-
-You don't need a separate "PhysX FPS" setting. Shatter steps cloth and fluids once per rendered frame, keeping effects smooth at high frame rates and during reaction-time slow motion without an additional cloth-rate mod.
-
-In the original CPU path, cloth becomes stiffer and more heavily damped as the frame rate rises because stiffness, damping and friction are applied once per step. Debris sliding on a surface also slows down faster. Shatter rescales these coefficients to the step size, keeping effects consistent at 240 fps and 62 fps:
-
-| Measured from 50 to 300 Hz | Original PhysX | Shatter |
-|---|---|---|
-| Hanging cloth stretch (rigid) | 11% → 0.3% | 7.0–7.7% |
-| Soft cloth stretch (stiffness 0.2) | 328% → 12% | 280–298% |
-| Debris slide distance on a floor | 0.29 → 0.05 m | 0.23–0.25 m |
-
-Cost scales with frame rate (one step per frame), but cloth uses fewer solver passes per step at high rates, so its
-cost per second stays about flat.
+[Changing the cap without the installer](docs/solver-notes.md#changing-the-cap-by-hand)
 
 <p align="center">
   <img src="assets/the-way.webp" alt="The Way It's Meant To Be Played" width="49%">
@@ -86,75 +69,37 @@ cost per second stays about flat.
 
 ## How it works
 
-Shatter replaces `PhysXLoader.dll` and discovers the game's PhysX runtime itself. It patches the PhysX scene's vtables so that fluid and cloth objects are created by Shatter, and passes everything else to the original PhysX core. Unsupported core versions or unexpected vtables keep the original simulation path.
+The old PhysX CPU code relied on [x87][kanter], a set of instructions that does arithmetic on one pair of numbers at a time. Think about smoke: for each particle, the game needs to know which other particles are close enough to affect it. That's the same distance calculation over and over.
 
-- **Fluids** (`NxFluid`): collide-only particles (glass, debris) and SPH fluids (smoke, steam, dust). They collide
-  with planes, boxes, spheres, capsules, convex and triangle meshes, heightfields and moving rigid bodies,
-  including two-way pushes. Drains, triggers, collision groups, and the game's particle updates and forces are
-  supported.
-- **Cloth** (`NxCloth`): Gauss-Seidel solver using the edge order from the game's pre-cooked meshes, with bending,
-  damping, wind, tearing (bullets tear it, as in the original), attachments to shapes, moving colliders and raycasts.
-  Cloth collides with the level's planes, boxes, spheres, capsules, convex and triangle meshes and heightfields.
-- **Threading:**
-  - Fluids and cloth step on background threads between the game's `simulate` and `fetchResults`, while the game
-    builds its frame.
-  - Work inside a step is split across a worker pool: about half the hardware threads minus one, at most 8.
-    `PXSHIM_THREADS=n` overrides it.
-  - The game thread only does the reads it must do from the original core.
-- **SIMD:** the SPH neighbour search, the cloth constraint solve and the cloth self-contact search use SSE2, 4
-  particles, edges or triangles at a time, without FMA. Any x86 CPU from the last 20 years runs it, and results are
-  the same as the scalar code. Cloth collision looks up only the level shapes near each particle (a box tree), so a
-  cloth among hundreds of level shapes costs about a quarter of what testing them all did.
-- **Accuracy:**
-  - Behavior was initially reverse-engineered from the original binaries and checked against the real PhysX core with deterministic probes. Chaotic fluids are compared statistically. Shatter deliberately differs where it fixes bugs, adds features or rescales solver coefficients for the frame rate.
-  - Where the original has obvious artifacts, Shatter fixes them instead of copying them. For example, particles
-    landing on a mesh no longer hover about 4 cm above it.
-  - Cloth self-contact (not in the original): torn pieces try to stack instead of flickering in the same plane, and cloth folding in the wind is less likely to pass through itself. Difficult cases can still intersect. `PXSHIM_CLOTH_SELF=0` turns it off.
-  - Cloth that ends up through itself anyway (a bullet throws a flap through the banner) untangles: the parts that
-    went through are pulled back and hooked borders slide apart, where the original stays tangled for good.
-  - Cloth no longer slips through triangle meshes at the seams between triangles or around corners, which the
-    original does (up to 48 of 441 vertices inside a box made of triangles, in a test against the real core).
-  - Frame-rate independence: cloth stiffness, damping and friction, and fluid surface friction, keep a consistent feel across frame rates rather than changing with each step's duration. See [High frame rates](#high-frame-rates).
+Shatter groups the smoke particles by where they are, so it can skip distant ones entirely. For the ones nearby, it uses **SIMD** (one instruction, multiple pieces of data): on x86, a single CPU core can check four distances side by side. It uses the same idea for cloth, working on four edges of a banner at once as long as moving one won't pull on another.
+
+That's why Shatter is faster even on **one thread**. When there's enough work, it also splits the job across cores and lets the game build the rest of the frame while the effects catch up. [How that works in the code →](docs/solver-notes.md#where-the-speed-comes-from)
+
+Shatter also fixes high frame rates. A banner shouldn't get stiffer just because your frame rate went up. The original GPU cloth updated [50 times a second][cloth-rate]; on the CPU, cloth got stiffer and debris stopped sliding sooner as the frame rate rose. Shatter updates both every frame, but works out how much the cloth should stretch and how much friction should slow a shard [based on the time that actually passed](docs/solver-notes.md#frame-rate). That keeps them behaving consistently as the frame rate rises or falls. We also fixed the little gap that made debris look like it was hovering above the floor.
 
 ### What it does not replace
 
-**Rigid bodies** (props, ragdolls, glass fragments, joints and scene queries) stay on the original PhysX core shipped with the game. Shatter calls that core rather than reimplementing it:
-
-- **Already fast:** rigid bodies always ran on the CPU. In measured game runs, the original core handles them in under 1 ms per frame, leaving little reason to replace it.
-- **Huge surface:** most of the PhysX API is rigid-body work: shapes, joints, materials, contact reports, triggers,
-  queries, continuous collision and cooked meshes.
-- **Affects gameplay:** small differences would change how ragdolls fall, how props block you, or movement details, for no benefit.
-
-Also left alone: PhysX cooking (the game ships pre-cooked data), and soft bodies, force fields and fluid emitters (the game doesn't use them).
+Props and ragdolls still use the game's own physics. They already ran well on the CPU, and changing how a crate blocks your path or how a body falls wouldn't help with the stutter from a broken window.
 
 ## Performance
 
-Time per physics step: the original PhysX 2.8 CPU path (the game as shipped) vs Shatter. Same scenes, same machine
-(Ryzen 7 3700X), 32-bit builds under Wine. Each step also includes about 0.4 ms of fixed engine cost, so the
-effect-only gains are larger than shown.
+When the windows break in *Escape*, the original CPU physics took **19.5 ms per frame on average** and **94.8 ms at worst**. For perspective, at 60 fps the *entire frame* has to fit into 16.7 ms. In [two runs at the same spot](docs/solver-notes.md#the-glass-break-in-escape), even an early version of Shatter brought the average physics time down to **1.82 ms**. That's about a tenth of the time for the same scene.
 
-| Effect | Scene | Original PhysX | Shatter, 1 thread | Shatter, 7 threads | Faster |
-|---|---|---|---|---|---|
-| Glass shards | 1300 particles | 4.97 ms | 0.45 ms | 0.50 ms | **~11x** |
-| Debris on level geometry | 2000 particles on a heightfield | 3.37 ms | 0.50 ms | 0.58 ms | **~6.7x** |
-| Debris bounce | 576 particles | 1.07 ms | 0.45 ms | 0.43 ms | **~2.5x** |
-| Smoke (SPH) | 2744 particles | 4.47 ms | 1.81 ms | 0.73 ms | **~6.1x** |
-| Steam (SPH) | 1536 particles | 2.70 ms | 1.00 ms | 0.61 ms | **~4.4x** |
-| Heli smoke (game config) | 384 particles | 1.06 ms | 0.44 ms | 0.45 ms | **~2.4x** |
-| Cloth | 441 vertices | 0.91 ms | 0.43 ms | 0.44 ms | **~2.1x** |
-| Cloth, large | 1681 vertices, 12 colliders | 2.58 ms | 0.48 ms | 0.48 ms | **~5.4x** |
-| Cloth, self-collision | 441 vertices folding | 0.93 ms | 0.44 ms | 0.45 ms | **~2.1x** |
-| Cloth, tearing | 441 vertices | 0.76 ms | 0.59 ms | 0.58 ms | **~1.3x** |
+In my own playthrough, I've seen scenes go from **around 15 fps to over 190 fps**. That's what I saw in game, not a benchmark or a frame rate to expect everywhere.
 
-In game (Escape, the glass-break scene): the original PhysX averaged **19.5 ms per frame, with spikes of 95 ms**. Shatter
-started at 1.8 ms on its first version, and now runs on background threads, so the game thread spends about 0.1 ms on
-it. The game holds a steady 60 fps through the break.
+Here's how long three effects took to simulate on a Ryzen 7 3700X. Lower is better. These numbers are recovered out of some of the test benches to keep track on the accuracy compared to PhysX. Performance is actually greater in the game (but I forgot to record it properly lol)
 
-Small scenes don't gain from more threads; they run inline. Results are bit-identical for any thread count.
+| Effect       | Original PhysX (CPU) | Shatter (7 threads) |
+| ------------ | -------------------: | ------------------: |
+| Glass shards |              4.97 ms |             0.50 ms |
+| Smoke        |              4.47 ms |             0.73 ms |
+| Large cloth  |              2.58 ms |             0.48 ms |
+
+[Full benchmarks and test setup](docs/solver-notes.md#benchmarks)
 
 ## Development
 
-The DLL and installer are 32-bit (i686), MSVC ABI, built with clang-cl, lld-link and xwin. Building Shatter itself does not require NVIDIA SDK headers or vendor DLLs; oracle testing does.
+The DLL and installer are 32-bit (i686), MSVC ABI, built with clang-cl, lld-link and xwin. You don't need NVIDIA's SDK headers or DLLs to build Shatter. You only need them for tests that compare Shatter with the original PhysX.
 
 Cloth regression cases in `tests/cloth_cases/` are stored with Git LFS (`git lfs install` before cloning, or `git lfs pull`). See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, builds and tests, [docs/README.md](docs/README.md) for research notes, and [docs/release.md](docs/release.md) for publication checks.
 
